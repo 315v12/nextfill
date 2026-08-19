@@ -1,0 +1,16 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: nextfill-config
+  namespace: nextfill
+data:
+  PROVIDER: "demo"
+  POLL_INTERVAL_SECONDS: "300"
+  LOG_LEVEL: "INFO"
+  # Comma-separated terminal IDs for portal providers
+  TERMINAL_IDS: ""
+  # Uncomment to load credentials from AWS Secrets Manager via instance role
+  # AWS_SECRET_ID: "nextfill/portal-credentials"
+  # AWS_REGION: "us-east-1"
+  LOW_CASH_DOLLARS: "2000"
+  CRITICAL_CASH_DOLLARS: "500"

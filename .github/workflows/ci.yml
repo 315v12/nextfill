@@ -1,0 +1,121 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  secret-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Block committed secrets
+        run: |
+          fail=0
+          for f in .env k8s/secret.yaml; do
+            if git ls-files --error-unmatch "$f" >/dev/null 2>&1; then
+              echo "::error::$f is tracked — it must never be committed"
+              fail=1
+            fi
+          done
+          if git ls-files | grep -qE '\.tfvars$'; then
+            echo "::error::a .tfvars file is tracked"
+            fail=1
+          fi
+          if git ls-files | grep -qE '\.tfstate'; then
+            echo "::error::terraform state is tracked"
+            fail=1
+          fi
+          if git grep -inE "(password|passwd|secret|api[_-]?key|token)[[:space:]]*=[[:space:]]*['\"][^'\"]{12,}" \
+               -- ':!*.md' ':!*.example' ':!.github/*'; then
+            echo "::error::possible hardcoded credential"
+            fail=1
+          fi
+          exit $fail
+
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt pytest
+      - run: pytest -q
+
+  validate-manifests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pyyaml
+      - name: Parse all YAML
+        run: |
+          python - <<'PY'
+          import glob, yaml, sys
+          bad = 0
+          for f in glob.glob('k8s/*.yaml') + glob.glob('prometheus/*.yml') + ['docker-compose.yml']:
+              try:
+                  list(yaml.safe_load_all(open(f)))
+                  print(f"ok   {f}")
+              except Exception as e:
+                  print(f"FAIL {f}: {e}"); bad = 1
+          sys.exit(bad)
+          PY
+
+  terraform-fmt:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+      - run: terraform fmt -check -recursive terraform/
+      - run: terraform -chdir=terraform init -backend=false && terraform -chdir=terraform validate
+
+  runbook-coverage:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pyyaml
+      - name: Every alert must have a runbook
+        run: |
+          python - <<'PY'
+          import os, sys, yaml
+          doc = list(yaml.safe_load_all(open('k8s/prometheus-rules.yaml')))[0]
+          bad = []
+          for g in doc['spec']['groups']:
+              for r in g['rules']:
+                  if 'alert' not in r:
+                      continue
+                  url = r.get('annotations', {}).get('runbook_url', '')
+                  if not url:
+                      bad.append((r['alert'], 'no runbook_url')); continue
+                  path = 'docs/runbooks/' + url.rsplit('/', 1)[-1]
+                  if not os.path.exists(path):
+                      bad.append((r['alert'], f'missing {path}'))
+          for a, why in bad:
+              print(f"::error::{a}: {why}")
+          sys.exit(1 if bad else 0)
+          PY
+
+  promtool:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install promtool
+        run: |
+          curl -sL -o p.tgz https://github.com/prometheus/prometheus/releases/download/v2.53.0/prometheus-2.53.0.linux-amd64.tar.gz
+          tar xzf p.tgz
+          echo "$PWD/prometheus-2.53.0.linux-amd64" >> $GITHUB_PATH
+      - name: Lint rules
+        run: promtool check rules prometheus/rules.yml
+      - name: Unit-test alert logic
+        run: cd tests/prometheus && promtool test rules alert_tests.yml

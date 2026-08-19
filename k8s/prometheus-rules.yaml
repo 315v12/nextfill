@@ -1,0 +1,153 @@
+# Generated alert + recording rules. Runbook links are enforced by CI.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: nextfill-rules
+  namespace: nextfill
+  labels:
+    app: nextfill
+    release: prometheus
+spec:
+  groups:
+  - name: nextfill.slo-recording
+    rules:
+    - record: nextfill:freshness_ok:ratio
+      expr: (time() - max(nextfill_last_scrape_success_timestamp_seconds)) < bool 1800
+    - record: nextfill:scrape_success:ratio_1h
+      expr: 1 - (sum(rate(nextfill_scrape_errors_total[1h])) / clamp_min(sum(rate(nextfill_scrapes_total[1h])),
+        0.0001))
+    - record: nextfill:terminals_down:count
+      expr: count(nextfill_terminal_up == 0) or vector(0)
+  - name: nextfill.scrape-health
+    rules:
+    - alert: NextFillScrapeStale
+      expr: 'time() - max by (provider) (nextfill_last_scrape_success_timestamp_seconds) > 1800
+
+        '
+      for: 5m
+      labels:
+        severity: critical
+      annotations:
+        summary: NextFill data is stale ({{ $labels.provider }})
+        description: "No successful scrape in over 30 minutes. Cash levels shown in the dashboard are\
+          \ NOT current \u2014 do not plan a route from them.\n"
+        runbook_url: https://github.com/315v12/nextfill/blob/main/docs/runbooks/scrape-stale.md
+    - alert: NextFillExporterDown
+      expr: up{job="nextfill"} == 0
+      for: 5m
+      labels:
+        severity: critical
+      annotations:
+        summary: NextFill exporter is down
+        runbook_url: https://github.com/315v12/nextfill/blob/main/docs/runbooks/exporter-down.md
+    - alert: NextFillScrapeErrorRate
+      expr: rate(nextfill_scrape_errors_total[15m]) > 0
+      for: 15m
+      labels:
+        severity: warning
+      annotations:
+        summary: Scrape errors on {{ $labels.provider }} ({{ $labels.reason }})
+        description: Portal layout may have changed, or credentials expired.
+        runbook_url: https://github.com/315v12/nextfill/blob/main/docs/runbooks/scrape-errors.md
+  - name: nextfill.cash
+    rules:
+    - alert: TerminalCashLow
+      expr: nextfill_terminal_cash_available_dollars < 2000
+      for: 10m
+      labels:
+        severity: warning
+      annotations:
+        summary: '{{ $labels.terminal_name }} is low on cash'
+        description: '{{ $labels.terminal_name }} ({{ $labels.location }}) has ${{ $value }} remaining.
+
+          '
+        runbook_url: https://github.com/315v12/nextfill/blob/main/docs/runbooks/cash-low.md
+    - alert: TerminalCashCritical
+      expr: nextfill_terminal_cash_available_dollars < 500
+      for: 5m
+      labels:
+        severity: critical
+      annotations:
+        summary: '{{ $labels.terminal_name }} is nearly empty'
+        runbook_url: https://github.com/315v12/nextfill/blob/main/docs/runbooks/cash-low.md
+    - alert: TerminalPredictedEmpty24h
+      expr: 'predict_linear(nextfill_terminal_cash_available_dollars[6h], 24 * 3600) < 0 and nextfill_terminal_cash_available_dollars
+        > 0
+
+        '
+      for: 30m
+      labels:
+        severity: warning
+      annotations:
+        summary: '{{ $labels.terminal_name }} predicted empty within 24h'
+        description: 'Based on the last 6 hours of dispensing, {{ $labels.terminal_name }} at {{ $labels.location
+          }} will run dry within a day. Schedule a fill.
+
+          '
+        runbook_url: https://github.com/315v12/nextfill/blob/main/docs/runbooks/cash-low.md
+  - name: nextfill.faults
+    rules:
+    - alert: TerminalOffline
+      expr: nextfill_terminal_up == 0
+      for: 15m
+      labels:
+        severity: critical
+      annotations:
+        summary: '{{ $labels.terminal_name }} is offline'
+        description: "{{ $labels.location }} \u2014 terminal not responding. Revenue is stopped."
+        runbook_url: https://github.com/315v12/nextfill/blob/main/docs/runbooks/terminal-offline.md
+    - alert: TerminalCassetteLow
+      expr: nextfill_terminal_fault{fault="cassette_low"} == 1
+      for: 10m
+      labels:
+        severity: warning
+      annotations:
+        summary: Low cassette on {{ $labels.terminal_name }}
+        runbook_url: https://github.com/315v12/nextfill/blob/main/docs/runbooks/cassette.md
+    - alert: TerminalCassetteEmpty
+      expr: nextfill_terminal_fault{fault="cassette_empty"} == 1
+      for: 1m
+      labels:
+        severity: critical
+      annotations:
+        summary: "Cassette empty on {{ $labels.terminal_name }} \u2014 machine is down"
+        runbook_url: https://github.com/315v12/nextfill/blob/main/docs/runbooks/cassette.md
+    - alert: TerminalHardFault
+      expr: 'nextfill_terminal_fault{fault=~"dispenser_jam|card_reader_fault|comms_failure|power_failure"}
+        == 1
+
+        '
+      for: 10m
+      labels:
+        severity: critical
+      annotations:
+        summary: '{{ $labels.fault }} on {{ $labels.terminal_name }}'
+        runbook_url: https://github.com/315v12/nextfill/blob/main/docs/runbooks/hard-fault.md
+    - alert: TerminalVaultOpen
+      expr: nextfill_terminal_fault{fault="vault_open"} == 1
+      for: 2m
+      labels:
+        severity: critical
+      annotations:
+        summary: Vault reported open on {{ $labels.terminal_name }}
+        description: Expected during a scheduled fill. Investigate if unscheduled.
+        runbook_url: https://github.com/315v12/nextfill/blob/main/docs/runbooks/hard-fault.md
+    - alert: TerminalConsumablesLow
+      expr: nextfill_terminal_fault{fault=~"receipt_paper_low|receipt_paper_out"} == 1
+      for: 1h
+      labels:
+        severity: info
+      annotations:
+        summary: '{{ $labels.fault }} on {{ $labels.terminal_name }}'
+        description: Bundle with the next scheduled fill rather than a special trip.
+        runbook_url: https://github.com/315v12/nextfill/blob/main/docs/runbooks/cassette.md
+    - alert: TerminalNoContact
+      expr: time() - nextfill_terminal_last_contact_timestamp_seconds > 86400
+      for: 30m
+      labels:
+        severity: critical
+      annotations:
+        summary: '{{ $labels.terminal_name }} has not contacted the processor in 24h'
+        description: "The portal may still list this terminal as in service. It is not communicating \u2014\
+          \ treat as offline.\n"
+        runbook_url: https://github.com/315v12/nextfill/blob/main/docs/runbooks/terminal-offline.md

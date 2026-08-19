@@ -1,0 +1,44 @@
+services:
+  nextfill:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+    image: 315v12/nextfill:latest
+    ports:
+      - "8080:8080"
+    environment:
+      PROVIDER: "${PROVIDER:-demo}"
+      POLL_INTERVAL_SECONDS: "${POLL_INTERVAL_SECONDS:-30}"
+      LOG_LEVEL: "${LOG_LEVEL:-INFO}"
+      # Demo controls — see docs/DEMO.md. DEMO_SPEED compresses time so you can
+      # watch a day of cash drawdown in minutes instead of waiting overnight.
+      DEMO_SPEED: "${DEMO_SPEED:-1}"
+      DEMO_START_HOURS: "${DEMO_START_HOURS:-0}"
+      # Portal provider (optional) — compose reads these from .env automatically
+      PORTAL_USERNAME: "${PORTAL_USERNAME:-}"
+      PORTAL_PASSWORD: "${PORTAL_PASSWORD:-}"
+      TERMINAL_IDS: "${TERMINAL_IDS:-}"
+    restart: unless-stopped
+
+  prometheus:
+    image: prom/prometheus:v2.53.0
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./prometheus/rules.yml:/etc/prometheus/rules.yml:ro
+    depends_on:
+      - nextfill
+
+  grafana:
+    image: grafana/grafana:11.1.0
+    ports:
+      - "3000:3000"
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: admin
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+    depends_on:
+      - prometheus

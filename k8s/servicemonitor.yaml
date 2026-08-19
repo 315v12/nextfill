@@ -1,0 +1,18 @@
+# For kube-prometheus-stack users. If you scrape via prometheus.io/* annotations
+# instead, skip this file.
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: nextfill
+  namespace: nextfill
+  labels:
+    app: nextfill
+    release: prometheus
+spec:
+  selector:
+    matchLabels:
+      app: nextfill
+  endpoints:
+    - port: http
+      path: /metrics
+      interval: 60s

@@ -1,0 +1,11 @@
+# Copy to terraform.tfvars (gitignored) and edit.
+
+# REQUIRED. Your public IP: curl -s https://checkip.amazonaws.com
+my_ip_cidr = "203.0.113.10/32"
+
+aws_region          = "us-east-1"
+instance_type       = "t3.micro"
+ssh_public_key_path = "~/.ssh/id_ed25519.pub"
+
+# Set true to reach Grafana from a phone (plain HTTP, your IP only).
+enable_grafana_nodeport = false

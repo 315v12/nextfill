@@ -1,0 +1,38 @@
+# Secrets — never commit
+.env
+.env.*
+!.env.example
+k8s/secret.yaml
+*.tfvars
+!*.tfvars.example
+*.pem
+*.key
+
+# Terraform state contains resource metadata and can contain secrets
+.terraform/
+*.tfstate
+*.tfstate.*
+.terraform.lock.hcl
+crash.log
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+.pytest_cache/
+.coverage
+
+# Local data / editor
+data/
+*.db
+.DS_Store
+.idea/
+.vscode/
+
+# Operator-specific provider — never committed
+app/providers/local.py
+
+# Generated at runtime by scripts/run-podman.sh
+.local-run/
